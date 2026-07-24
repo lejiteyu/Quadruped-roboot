@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>四足機器人電腦控制面板</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 20px; background-color: #f5f5f5; }
+        .container { max-width: 800px; margin: auto; background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        h1 { text-align: center; color: #333; }
+        .controls { display: flex; gap: 10px; margin-bottom: 20px; justify-content: center; }
+        button { padding: 10px 20px; border: none; border-radius: 5px; background: #0078D7; color: white; cursor: pointer; font-size: 16px; }
+        button:hover { background: #005A9E; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        .slider-group { background: #f9f9f9; padding: 15px; margin-bottom: 10px; border-radius: 8px; border: 1px solid #ddd; display: flex; align-items: center; gap: 15px; }
+        .slider-group input[type="range"] { flex-grow: 1; }
+        .slider-group input[type="number"] { width: 60px; padding: 5px; }
+        #status { text-align: center; font-weight: bold; margin-bottom: 20px; color: #666; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🤖 四足機器人控制面板</h1>
+    <div id="status">狀態：尚未連線</div>
+    
+    <div class="controls">
+        <button id="connectBtn">🔌 連接機器人 (USB)</button>
+        <button id="addMotorBtn" disabled>➕ 新增馬達控制器</button>
+    </div>
+
+    <div id="slidersContainer"></div>
+</div>
+
+<script>
+    let port;
+    let writer;
+
+    const connectBtn = document.getElementById('connectBtn');
+    const addMotorBtn = document.getElementById('addMotorBtn');
+    const statusDiv = document.getElementById('status');
+    const slidersContainer = document.getElementById('slidersContainer');
+
+    // 連接 Serial Port
+    connectBtn.addEventListener('click', async () => {
+        try {
+            port = await navigator.serial.requestPort();
+            await port.open({ baudRate: 115200 });
+            
+            const textEncoder = new TextEncoderStream();
+            const writableStreamClosed = textEncoder.readable.pipeTo(port.writable);
+            writer = textEncoder.writable.getWriter();
+            
+            statusDiv.textContent = '狀態：已連線！可以開始控制馬達了。';
+            statusDiv.style.color = 'green';
+            connectBtn.disabled = true;
+            addMotorBtn.disabled = false;
+            
+            // 預設先加一個控制器
+            addMotorControl(13);
+        } catch (e) {
+            console.error(e);
+            alert('連線失敗或被取消，請確定 USB 有接好，並且 Arduino IDE 的序列埠監控視窗已經關閉！');
+        }
+    });
+
+    // 傳送指令給 ESP32 (格式: P13A90\n)
+    async function sendCommand(pin, angle) {
+        if (writer) {
+            const cmd = `P${pin}A${angle}\n`;
+            await writer.write(cmd);
+            console.log("Sent: " + cmd);
+        }
+    }
+
+    // 新增一組馬達滑桿
+    addMotorBtn.addEventListener('click', () => {
+        addMotorControl(12); // 預設腳位填 12，使用者可自行修改
+    });
+
+    function addMotorControl(defaultPin) {
+        const group = document.createElement('div');
+        group.className = 'slider-group';
+
+        const pinLabel = document.createElement('label');
+        pinLabel.textContent = '腳位 (Pin):';
+        
+        const pinInput = document.createElement('input');
+        pinInput.type = 'number';
+        pinInput.value = defaultPin;
+        pinInput.min = 0;
+        pinInput.max = 33;
+
+        const angleLabel = document.createElement('label');
+        angleLabel.textContent = '角度:';
+
+        const angleValue = document.createElement('span');
+        angleValue.textContent = '90°';
+        angleValue.style.width = '40px';
+
+        const slider = document.createElement('input');
+        slider.type = 'range';
+        slider.min = 0;
+        slider.max = 180;
+        slider.value = 90;
+
+        // 當滑桿拖動時
+        slider.addEventListener('input', (e) => {
+            const angle = e.target.value;
+            angleValue.textContent = angle + '°';
+            sendCommand(pinInput.value, angle);
+        });
+
+        // 移除按鈕
+        const removeBtn = document.createElement('button');
+        removeBtn.textContent = '❌';
+        removeBtn.style.background = '#ff4d4d';
+        removeBtn.onclick = () => group.remove();
+
+        group.appendChild(pinLabel);
+        group.appendChild(pinInput);
+        group.appendChild(angleLabel);
+        group.appendChild(slider);
+        group.appendChild(angleValue);
+        group.appendChild(removeBtn);
+
+        slidersContainer.appendChild(group);
+        
+        // 剛新增時先送一次 90 度指令
+        sendCommand(defaultPin, 90);
+    }
+</script>
+
+</body>
+</html>
